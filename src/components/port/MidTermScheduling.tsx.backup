@@ -1,0 +1,838 @@
+import React, { useState, useRef } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { 
+  Anchor,
+  Ship, 
+  Clock,
+  CloudRain,
+  Wind,
+  AlertTriangle,
+  CheckCircle,
+  Timer,
+  Waves,
+  Calendar,
+  ArrowRight,
+  Home,
+  BarChart3
+} from "lucide-react";
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <Calendar className="w-5 h-5" />
+                泊位指派排程表
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {/* 表格区域 */}
+                <div className="relative overflow-x-auto">
+                  <div className="grid grid-cols-4 gap-4 mb-4">
+                    <div className="text-slate-300 font-medium">泊位</div>
+                    {['09/11', '09/12', '09/13'].map((date) => (
+                      <div key={date} className="text-center font-medium text-slate-300">
+                        {date}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 船隻排程 */}
+                  <div className="space-y-4">
+                    {berthStatuses.map((berth) => (
+                      <div key={berth.id} className="grid grid-cols-4 gap-4">
+                        <div className="text-sm text-slate-300">
+                          <div className="font-medium">{berth.name}</div>
+                        </div>
+                        
+                        {[0, 1, 2].map((day) => {
+                          const daySchedule = scheduledTasks.filter(task => 
+                            task.berthId === berth.id && 
+                            Math.floor(task.startTime / 24) === day
+                          );
+                          
+                          return (
+                            <div key={day} className="h-12 relative bg-slate-700/20 rounded">
+                              {daySchedule.map((task) => (
+                                <div 
+                                  key={task.id}
+                                  className={`absolute h-8 top-2 rounded 
+                                    ${task.status === 'in_progress' ? 'bg-blue-500' :
+                                      task.status === 'completed' ? 'bg-green-500' : 'bg-slate-500'} 
+                                    opacity-80 hover:opacity-100 cursor-pointer transition-opacity
+                                    flex items-center justify-center text-white text-xs font-medium`}
+                                  style={{
+                                    left: `${(task.startTime % 24) / 24 * 100}%`,
+                                    width: `${task.duration / 24 * 100}%`,
+                                    minWidth: '60px'
+                                  }}
+                                  title={`${task.shipName} - ${task.type} (${Math.floor(task.startTime % 24)}:00-${Math.floor((task.startTime % 24) + task.duration)}:00)`}
+                                >
+                                  <div className="truncate px-2">
+                                    {task.shipName.substring(0, 12)}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 图例 */}
+                <div className="flex items-center gap-4 text-xs text-slate-400">
+                  <div className="flex items-center gap-1">
+                    <div className="w-3 h-3 bg-blue-500 rounded"></div>
+                    <span>正常排程</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <div className="w-3 h-3 bg-yellow-500 rounded"></div>
+                    <span>天氣警告</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <div className="w-3 h-3 bg-red-500 rounded"></div>
+                    <span>高風險</span>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>mer,
+  Waves,
+  Calendar,
+  ArrowRight,
+  Home,
+  BarChart3
+} from "lucide-react";
+
+interface WaitingShip {
+  id: string;
+  name: string;
+  cargo: string;
+  waitingTime: string;
+  priority: 'high' | 'medium' | 'low';
+}
+
+interface BerthStatus {
+  id: string;
+  name: string;
+  status: 'available' | 'occupied' | 'maintenance';
+  currentShip?: string;
+  estimatedCompletion?: string;
+}
+
+interface ScheduleTask {
+  id: string;
+  shipName: string;
+  berthId: string;
+  startTime: number; // hours from now
+  duration: number; // hours
+  type: 'unloading' | 'loading' | 'maintenance';
+  status: 'scheduled' | 'in_progress' | 'completed';
+}
+
+interface WeatherData {
+  day: number; // 0, 1, 2 for three days
+  hour: number;
+  windSpeed: number;
+  rainfall: number;
+  waveHeight: number;
+  riskLevel: 'safe' | 'warning' | 'danger';
+}
+
+type RiskLevel = 'safe' | 'warning' | 'danger';
+
+const calculateRiskLevel = (windSpeed: number, rainfall: number): RiskLevel => {
+  if (windSpeed > 15 || rainfall > 20) return 'danger';
+  if (windSpeed > 10 || rainfall > 10) return 'warning';
+  return 'safe';
+};
+
+const MidTermScheduling = () => {
+  const [draggedShip, setDraggedShip] = useState<WaitingShip | null>(null);
+  const [hoveredBerth, setHoveredBerth] = useState<string | null>(null);
+  const dragCounter = useRef(0);
+
+  const waitingShips: WaitingShip[] = [
+    { id: '1', name: 'EVER GIVEN', cargo: '貨櫃 2000 TEU', waitingTime: '2小時', priority: 'high' },
+    { id: '2', name: 'MAERSK OSLO', cargo: '散裝貨 45000噸', waitingTime: '4小時', priority: 'medium' },
+    { id: '3', name: 'CMA CGM MARCO POLO', cargo: '貨櫃 3500 TEU', waitingTime: '1小時', priority: 'high' },
+    { id: '4', name: 'MSC BELLISSIMA', cargo: '冷凍貨 1200噸', waitingTime: '6小時', priority: 'low' }
+  ];
+
+  const berthStatuses: BerthStatus[] = [
+    { id: 'berth-1', name: '泊位1號', status: 'occupied', currentShip: 'COSCO SHIPPING', estimatedCompletion: '14:30' },
+    { id: 'berth-2', name: '泊位2號', status: 'available' },
+    { id: 'berth-3', name: '泊位3號', status: 'maintenance', estimatedCompletion: '16:00' },
+    { id: 'berth-4', name: '泊位4號', status: 'available' },
+  ];
+
+  const [scheduledTasks, setScheduledTasks] = useState<ScheduleTask[]>([
+    { id: 'task-1', shipName: 'COSCO SHIPPING', berthId: 'berth-1', startTime: 2, duration: 6, type: 'unloading', status: 'in_progress' },
+    { id: 'task-2', shipName: 'HAPAG LLOYD', berthId: 'berth-4', startTime: 8, duration: 4, type: 'loading', status: 'scheduled' },
+  ]);
+
+  // 三天天氣資料 (9/11-9/13) - 每天24小時 
+  const weatherData: WeatherData[] = [
+    // 第一天 (9/11) - 上午好天氣，下午有風雨
+    ...Array.from({ length: 24 }, (_, hour) => {
+      const windSpeed = hour < 12 ? 8 + Math.sin(hour / 3) * 3 : 15 + Math.sin(hour / 2) * 8;
+      const rainfall = hour < 12 ? 0 : hour < 18 ? (hour - 12) * 3 : Math.max(0, 20 - (hour - 18) * 2);
+      return {
+        day: 0,
+        hour,
+        windSpeed,
+        rainfall,
+        waveHeight: hour < 12 ? 0.5 + Math.sin(hour / 4) * 0.3 : 1.2 + Math.sin(hour / 3) * 0.8,
+        riskLevel: calculateRiskLevel(windSpeed, rainfall)
+      };
+    }),
+    
+    // 第二天 (9/12) - 整日多雲有風
+    ...Array.from({ length: 24 }, (_, hour) => {
+      const windSpeed = 12 + Math.sin(hour / 4) * 6;
+      const rainfall = Math.max(0, 5 + Math.sin(hour / 6) * 8);
+      return {
+        day: 1,
+        hour,
+        windSpeed,
+        rainfall,
+        waveHeight: 0.8 + Math.sin(hour / 5) * 0.5,
+        riskLevel: calculateRiskLevel(windSpeed, rainfall)
+      };
+    }),
+    
+    // 第三天 (9/13) - 早上有雨，下午轉晴
+    ...Array.from({ length: 24 }, (_, hour) => {
+      const windSpeed = hour < 10 ? 18 + Math.sin(hour / 2) * 5 : 10 + Math.sin(hour / 4) * 4;
+      const rainfall = hour < 10 ? 15 + Math.sin(hour / 3) * 10 : Math.max(0, (10 - hour) * 2);
+      return {
+        day: 2,
+        hour,
+        windSpeed,
+        rainfall,
+        waveHeight: hour < 10 ? 1.5 + Math.sin(hour / 2) * 0.7 : 0.6 + Math.sin(hour / 6) * 0.4,
+        riskLevel: calculateRiskLevel(windSpeed, rainfall)
+      };
+    })
+  ];
+
+  const handleDragStart = (ship: WaitingShip) => {
+    setDraggedShip(ship);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+  };
+
+  const handleDragEnter = (e: React.DragEvent, berthId: string) => {
+    e.preventDefault();
+    dragCounter.current++;
+    setHoveredBerth(berthId);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    dragCounter.current--;
+    if (dragCounter.current === 0) {
+      setHoveredBerth(null);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent, berthId: string) => {
+    e.preventDefault();
+    dragCounter.current = 0;
+    setHoveredBerth(null);
+    
+    if (draggedShip) {
+      const newTask: ScheduleTask = {
+        id: `task-${Date.now()}`,
+        shipName: draggedShip.name,
+        berthId,
+        startTime: 1,
+        duration: 4,
+        type: 'unloading',
+        status: 'scheduled'
+      };
+      setScheduledTasks(prev => [...prev, newTask]);
+    }
+    setDraggedShip(null);
+  };
+
+  const getPriorityColor = (priority: 'high' | 'medium' | 'low') => {
+    switch (priority) {
+      case 'high': return 'border-red-500 text-red-400';
+      case 'medium': return 'border-yellow-500 text-yellow-400';
+      case 'low': return 'border-green-500 text-green-400';
+    }
+  };
+
+  const getBerthStatusColor = (status: string) => {
+    switch (status) {
+      case 'available': return 'border-green-500 bg-green-500/10';
+      case 'occupied': return 'border-blue-500 bg-blue-500/10';
+      case 'maintenance': return 'border-orange-500 bg-orange-500/10';
+      default: return 'border-gray-500 bg-gray-500/10';
+    }
+  };
+
+  const getRiskLevelColor = (riskLevel: string) => {
+    switch (riskLevel) {
+      case 'safe': return 'bg-green-500';
+      case 'warning': return 'bg-yellow-500';
+      case 'danger': return 'bg-red-500';
+      default: return 'bg-gray-500';
+    }
+  };
+
+  // 獲取某天某小時的天氣數據
+  const getWeatherAtTime = (day: number, hour: number): WeatherData | undefined => {
+    return weatherData.find(w => w.day === day && w.hour === hour);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-slate-800 p-6">
+      {/* Header */}
+      <div className="mb-6 relative">
+        <Button
+          onClick={() => window.location.href = '/'}
+          variant="outline"
+          size="sm"
+          className="absolute left-0 top-1/2 transform -translate-y-1/2 border-slate-600 text-slate-300 hover:bg-slate-700"
+        >
+          <Home className="w-4 h-4 mr-2" />
+          首頁
+        </Button>
+        <div className="text-center">
+          <h1 className="text-2xl font-bold text-blue-100 mb-2">中期排程協調安排</h1>
+          <p className="text-blue-200/80">24小時至72小時的港口泊位與進港船隻協調 (9/11-9/13)</p>
+        </div>
+      </div>
+
+      <div className="space-y-6">
+        
+        {/* 第一列 - 泊位即時狀態和等待指派船隻 */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* 泊位即時狀態 */}
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <Anchor className="w-5 h-5" />
+                泊位即時狀態
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-3">
+                {berthStatuses.map((berth) => (
+                  <div
+                    key={berth.id}
+                    onDragOver={handleDragOver}
+                    onDragEnter={(e) => handleDragEnter(e, berth.id)}
+                    onDragLeave={handleDragLeave}
+                    onDrop={(e) => handleDrop(e, berth.id)}
+                    className={`p-3 border rounded-lg transition-all ${getBerthStatusColor(berth.status)} ${
+                      hoveredBerth === berth.id ? 'ring-2 ring-blue-400 bg-blue-500/20' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="font-medium text-slate-200">{berth.name}</h4>
+                      <Badge className={
+                        berth.status === 'available' ? 'bg-green-600' :
+                        berth.status === 'occupied' ? 'bg-blue-600' : 'bg-orange-600'
+                      }>
+                        {berth.status === 'available' ? '可用' : 
+                         berth.status === 'occupied' ? '使用中' : '維護中'}
+                      </Badge>
+                    </div>
+                    {berth.currentShip && (
+                      <p className="text-sm text-slate-400 mb-1">當前船隻: {berth.currentShip}</p>
+                    )}
+                    {berth.estimatedCompletion && (
+                      <div className="flex items-center gap-1 text-xs text-slate-500">
+                        <Clock className="w-3 h-3" />
+                        預計完成: {berth.estimatedCompletion}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* 等待指派船隻 */}
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <Ship className="w-5 h-5" />
+                等待指派船隻
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-3">
+                {waitingShips.map((ship) => (
+                  <div
+                    key={ship.id}
+                    draggable
+                    onDragStart={() => handleDragStart(ship)}
+                    className={`p-4 border rounded-lg cursor-move hover:bg-slate-700/30 transition-all ${getPriorityColor(ship.priority)} bg-slate-700/20`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="font-medium text-slate-200">{ship.name}</h4>
+                      <Badge variant="outline" className={`${getPriorityColor(ship.priority)} border-current`}>
+                        {ship.priority === 'high' ? '高優先' : ship.priority === 'medium' ? '中優先' : '低優先'}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-slate-400 mb-1">{ship.cargo}</p>
+                    <div className="flex items-center gap-1 text-xs text-slate-500">
+                      <Timer className="w-3 h-3" />
+                      等待時間: {ship.waitingTime}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* 第二列 - 泊位指派排程表和財務風險評估 */}
+        <div className="grid grid-cols-1 gap-6">
+          {/* 泊位指派排程表 */}
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <Calendar className="w-5 h-5" />
+                泊位指派排程表
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-6">
+                  {/* 横向时间轴 */}
+                  <div className="grid grid-cols-4 gap-4">
+                    <div className="text-slate-300 font-medium">泊位</div>
+                    {['09/11', '09/12', '09/13'].map((date) => (
+                      <div key={date} className="text-center font-medium">
+                        {date}
+                      </div>
+                    ))}
+                  </div>
+                  
+                  {/* 船隻排程 */}
+                  <div className="space-y-4">
+                    {berthStatuses.map((berth) => (
+                      <div key={berth.id} className="grid grid-cols-4 gap-4">
+                        <div className="text-sm text-slate-300">
+                          <div className="font-medium">{berth.name}</div>
+                        </div>
+                        
+                        {[0, 1, 2].map((day) => {
+                          const daySchedule = scheduledTasks.filter(task => 
+                            task.berthId === berth.id && 
+                            Math.floor(task.startTime / 24) === day
+                          );
+                          
+                          return (
+                            <div key={day} className="h-12 relative bg-slate-700/20 rounded">
+                              {daySchedule.map((task) => (
+                                <div 
+                                  key={task.id}
+                                  className={`absolute h-8 top-2 rounded 
+                                    ${task.status === 'in_progress' ? 'bg-blue-500' :
+                                      task.status === 'completed' ? 'bg-green-500' : 'bg-slate-500'} 
+                                    opacity-80 hover:opacity-100 cursor-pointer transition-opacity
+                                    flex items-center justify-center text-white text-xs font-medium`}
+                                  style={{
+                                    left: `${(task.startTime % 24) / 24 * 100}%`,
+                                    width: `${task.duration / 24 * 100}%`,
+                                    minWidth: '60px'
+                                  }}
+                                  title={`${task.shipName} - ${task.type} (${Math.floor(task.startTime % 24)}:00-${Math.floor((task.startTime % 24) + task.duration)}:00)`}
+                                >
+                                  <div className="truncate px-2">
+                                    {task.shipName.substring(0, 12)}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 图例 */}
+                  <div className="flex items-center gap-4 text-xs text-slate-400">
+                    <div className="flex items-center gap-1">
+                      <div className="w-3 h-3 bg-blue-500 rounded"></div>
+                      <span>正常排程</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <div className="w-3 h-3 bg-yellow-500 rounded"></div>
+                      <span>天氣警告</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <div className="w-3 h-3 bg-red-500 rounded"></div>
+                      <span>高風險</span>
+                    </div>
+                  </div>
+                </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* 財務風險評估 */}
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <BarChart3 className="w-5 h-5" />
+                財務風險評估
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* 左側財務指標 */}
+                <div className="lg:col-span-2">
+                  <div className="h-64 bg-slate-700/30 rounded-lg p-4 relative">
+                    <div className="text-sm text-slate-300 font-medium mb-4">72小時財務趨勢分析</div>
+                    
+                    {/* 圖表區域 */}
+                    <div className="h-[200px] relative">
+                      {/* Y軸 */}
+                      <div className="absolute left-0 top-0 bottom-0 w-16 flex flex-col justify-between text-xs text-slate-400">
+                        <span>$15M</span>
+                        <span>$12M</span>
+                        <span>$9M</span>
+                        <span>$6M</span>
+                        <span>$3M</span>
+                        <span>$0</span>
+                      </div>
+                      
+                      {/* 圖表網格 */}
+                      <div className="absolute left-16 right-0 top-0 bottom-0 flex flex-col justify-between">
+                        {[0,1,2,3,4,5].map((_, i) => (
+                          <div key={i} className="border-t border-slate-600/30 w-full h-0"></div>
+                        ))}
+                      </div>
+
+                      {/* 主要圖表區域 */}
+                      <div className="absolute left-16 right-0 top-0 bottom-0">
+                        <svg className="w-full h-full">
+                          <path
+                            d="M 0 160 C 100 140, 150 80, 200 60 S 300 20, 400 10"
+                            fill="none"
+                            stroke="rgb(96 165 250)"
+                            strokeWidth="2"
+                          />
+                          <path
+                            d="M 0 180 C 100 160, 150 140, 200 150 S 300 130, 400 110"
+                            fill="none"
+                            stroke="rgb(251 113 133)"
+                            strokeWidth="2"
+                            strokeDasharray="4"
+                          />
+                        </svg>
+                      </div>
+
+                      {/* X軸時間標籤 */}
+                      <div className="absolute left-16 right-0 -bottom-6 flex justify-between text-xs text-slate-400">
+                        {['9/11 00:00', '9/11 12:00', '9/12 00:00', '9/12 12:00', '9/13 00:00', '9/13 12:00'].map((time) => (
+                          <span key={time}>{time}</span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 圖例 */}
+                    <div className="absolute top-4 right-4 flex items-center gap-4 text-xs text-slate-400">
+                      <div className="flex items-center gap-1">
+                        <div className="w-3 h-0.5 bg-blue-400"></div>
+                        <span>預期收益</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <div className="w-3 h-0.5 bg-rose-400"></div>
+                        <span>風險損失</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 關鍵指標 */}
+                  <div className="mt-4 grid grid-cols-3 gap-4">
+                    <div className="bg-slate-800/50 rounded-lg p-3">
+                      <div className="text-xs text-slate-400">預期收益</div>
+                      <div className="text-lg font-bold text-emerald-400">$14.2M</div>
+                      <div className="text-xs text-emerald-400/70">+8.3%</div>
+                    </div>
+                    <div className="bg-slate-800/50 rounded-lg p-3">
+                      <div className="text-xs text-slate-400">營運成本</div>
+                      <div className="text-lg font-bold text-blue-400">$5.8M</div>
+                      <div className="text-xs text-blue-400/70">-2.1%</div>
+                    </div>
+                    <div className="bg-slate-800/50 rounded-lg p-3">
+                      <div className="text-xs text-slate-400">風險損失</div>
+                      <div className="text-lg font-bold text-rose-400">$2.3M</div>
+                      <div className="text-xs text-rose-400/70">+1.5%</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 右側風險評估 */}
+                <div className="space-y-4">
+                  <div className="bg-slate-700/30 rounded-lg p-4">
+                    <div className="text-sm text-slate-300 font-medium mb-3">風險評估摘要</div>
+                    <div className="space-y-4">
+                      <div className="p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
+                        <div className="flex items-center gap-2 text-yellow-400">
+                          <AlertTriangle className="w-4 h-4" />
+                          <span className="font-medium">中度風險</span>
+                        </div>
+                        <div className="mt-1 text-xs text-slate-400">
+                          建議調整9/12的裝卸作業時間以降低風險
+                        </div>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="p-3 bg-slate-800/50 rounded-lg">
+                          <div className="text-xs text-slate-400">風險評分</div>
+                          <div className="text-lg font-bold text-slate-200">65/100</div>
+                          <div className="text-xs text-yellow-400">中等</div>
+                        </div>
+                        <div className="p-3 bg-slate-800/50 rounded-lg">
+                          <div className="text-xs text-slate-400">影響程度</div>
+                          <div className="text-lg font-bold text-slate-200">中</div>
+                          <div className="text-xs text-blue-400">可控</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-700/30 rounded-lg p-4">
+                    <div className="text-sm text-slate-300 font-medium mb-3">優化建議</div>
+                    <div className="space-y-2 text-xs text-slate-400">
+                      <div className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full bg-emerald-400"></div>
+                        調整9/12的裝卸作業時間
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full bg-blue-400"></div>
+                        增加備用人力配置
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full bg-rose-400"></div>
+                        準備應急預案
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+        
+        {/* 第三列 - 天氣預報和氣象預警 */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          
+          {/* 未來三天天氣預報 - 整合版 */}
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <CloudRain className="w-5 h-5" />
+                未來三天天氣預報與風險分析
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {/* 三天X軸時間軸 - 藍色橫向時間軸 */}
+              <div className="bg-gradient-to-r from-blue-900 via-blue-800 to-blue-700 rounded-lg p-4 mb-6">
+                <div className="space-y-4">
+                  {/* 日期標籤 */}
+                  <div className="flex justify-between text-white">
+                    <div className="flex-1 text-center">
+                      <div className="text-lg font-bold">09/11 (今日)</div>
+                      <div className="text-sm opacity-80">Wednesday</div>
+                    </div>
+                    <div className="flex-1 text-center">
+                      <div className="text-lg font-bold">09/12 (明日)</div>
+                      <div className="text-sm opacity-80">Thursday</div>
+                    </div>
+                    <div className="flex-1 text-center">
+                      <div className="text-lg font-bold">09/13 (後日)</div>
+                      <div className="text-sm opacity-80">Friday</div>
+                    </div>
+                  </div>
+                  
+                  {/* 時間標記 */}
+                  <div className="flex justify-between text-white/70 text-sm">
+                    <div className="flex-1 flex justify-around">
+                      <span>6:00</span><span>9:00</span><span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span>
+                    </div>
+                    <div className="flex-1 flex justify-around">
+                      <span>6:00</span><span>9:00</span><span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span>
+                    </div>
+                    <div className="flex-1 flex justify-around">
+                      <span>6:00</span><span>9:00</span><span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span>
+                    </div>
+                  </div>
+                  
+                  {/* 分隔線 */}
+                  <div className="flex">
+                    <div className="flex-1 border-r border-white/20"></div>
+                    <div className="flex-1 border-r border-white/20"></div>
+                    <div className="flex-1"></div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 詳細天氣數據 - 三天對比 */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                {[0, 1, 2].map(day => {
+                  const dayNames = ['今日 (9/11)', '明日 (9/12)', '後日 (9/13)'];
+                  const dayWeather = weatherData.filter(w => w.day === day);
+                  const avgWind = dayWeather.reduce((sum, w) => sum + w.windSpeed, 0) / dayWeather.length;
+                  const avgRain = dayWeather.reduce((sum, w) => sum + w.rainfall, 0) / dayWeather.length;
+                  const maxWave = Math.max(...dayWeather.map(w => w.waveHeight));
+                  const dangerHours = dayWeather.filter(w => w.riskLevel === 'danger').length;
+                  const warningHours = dayWeather.filter(w => w.riskLevel === 'warning').length;
+                  
+                  return (
+                    <div key={day} className="bg-slate-700/30 rounded-lg p-4">
+                      <h4 className="text-slate-300 font-medium mb-3">{dayNames[day]}</h4>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Wind className="w-4 h-4 text-blue-400" />
+                            <span className="text-slate-400">平均風速</span>
+                          </div>
+                          <span className="text-slate-200">{avgWind.toFixed(1)} 節</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <CloudRain className="w-4 h-4 text-blue-400" />
+                            <span className="text-slate-400">平均降雨</span>
+                          </div>
+                          <span className="text-slate-200">{avgRain.toFixed(1)} mm</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Waves className="w-4 h-4 text-blue-400" />
+                            <span className="text-slate-400">最大浪高</span>
+                          </div>
+                          <span className="text-slate-200">{maxWave.toFixed(1)} m</span>
+                        </div>
+                        
+                        {/* 風險時段統計 */}
+                        <div className="mt-3 pt-3 border-t border-slate-600/30">
+                          <div className="text-xs text-slate-400 mb-2">風險時段統計</div>
+                          <div className="flex gap-2">
+                            {dangerHours > 0 && (
+                              <Badge className="bg-red-600 text-xs">
+                                危險 {dangerHours}hr
+                              </Badge>
+                            )}
+                            {warningHours > 0 && (
+                              <Badge className="bg-yellow-600 text-xs">
+                                警告 {warningHours}hr
+                              </Badge>
+                            )}
+                            {dangerHours === 0 && warningHours === 0 && (
+                              <Badge className="bg-green-600 text-xs">
+                                全日安全
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* 72小時風險趨勢圖 */}
+              <div className="bg-slate-700/20 rounded-lg p-4">
+                <h4 className="text-slate-300 font-medium mb-3">72小時作業風險趨勢</h4>
+                <div className="flex items-end justify-center h-20 gap-1">
+                  {Array.from({ length: 72 }, (_, hour) => {
+                    const day = Math.floor(hour / 24);
+                    const hourOfDay = hour % 24;
+                    const weather = getWeatherAtTime(day, hourOfDay);
+                    const riskHeight = weather?.riskLevel === 'danger' ? 80 : 
+                                     weather?.riskLevel === 'warning' ? 50 : 20;
+                    
+                    return (
+                      <div
+                        key={hour}
+                        className={`w-1 rounded-t ${getRiskLevelColor(weather?.riskLevel || 'safe')} opacity-80`}
+                        style={{ height: `${riskHeight}%` }}
+                        title={`第${day + 1}天 ${hourOfDay}:00 - ${weather?.riskLevel === 'danger' ? '危險' : weather?.riskLevel === 'warning' ? '警告' : '安全'}`}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="flex justify-between text-xs text-slate-500 mt-2">
+                  <span>9/11 00:00</span>
+                  <span>9/12 00:00</span>
+                  <span>9/13 00:00</span>
+                  <span>9/14 00:00</span>
+                </div>
+              </div>
+              
+              {/* 圖例 */}
+              <div className="flex items-center justify-center gap-6 mt-4 text-xs text-slate-400">
+                <div className="flex items-center gap-2">
+                  <div className="w-3 h-3 bg-green-500 rounded"></div>
+                  <span>安全</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="w-3 h-3 bg-yellow-500 rounded"></div>
+                  <span>警告</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="w-3 h-3 bg-red-500 rounded"></div>
+                  <span>危險</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* 氣象預警系統 */}
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5" />
+                氣象預警系統
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
+                  <div>
+                    <h4 className="text-red-400 font-medium">高風險警告</h4>
+                    <p className="text-sm text-slate-400">9/13 06:00-10:00 強風暴雨</p>
+                  </div>
+                  <AlertTriangle className="w-5 h-5 text-red-400" />
+                </div>
+                
+                <div className="flex items-center justify-between p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
+                  <div>
+                    <h4 className="text-yellow-400 font-medium">中度警告</h4>
+                    <p className="text-sm text-slate-400">9/11 14:00-17:00 風力增強</p>
+                  </div>
+                  <Wind className="w-5 h-5 text-yellow-400" />
+                </div>
+                
+                <div className="flex items-center justify-between p-3 bg-green-500/10 border border-green-500/30 rounded-lg">
+                  <div>
+                    <h4 className="text-green-400 font-medium">作業建議</h4>
+                    <p className="text-sm text-slate-400">9/12 全日和9/13下午適合戶外作業</p>
+                  </div>
+                  <CheckCircle className="w-5 h-5 text-green-400" />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+        </div>
+      </div>
+    );
+};
+
+export default MidTermScheduling;

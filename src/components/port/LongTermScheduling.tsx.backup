@@ -1,0 +1,515 @@
+import { useState } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { 
+  Cloud, 
+  Sun, 
+  CloudRain, 
+  Wind, 
+  AlertTriangle,
+  Settings,
+  Calendar,
+  MapPin,
+  TrendingDown,
+  TrendingUp,
+  Download,
+  BarChart3
+} from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+const LongTermScheduling = () => {
+  const [selectedDate, setSelectedDate] = useState('2025-09-11');
+  const [toleranceSettings, setToleranceSettings] = useState({
+    maxWindSpeed: 35,
+    maxRainfall: 50,
+    minVisibility: 1000
+  });
+  const [weatherData, setWeatherData] = useState(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  // 模擬7天天氣資料（9/11-9/17）
+  const mockWeatherData = [
+    { date: '2025-09-11', weather: 'sunny', temp: '28-32°C', rain: 10, wind: 15, icon: Sun },
+    { date: '2025-09-12', weather: 'cloudy', temp: '26-30°C', rain: 30, wind: 20, icon: Cloud },
+    { date: '2025-09-13', weather: 'rainy', temp: '24-28°C', rain: 80, wind: 35, icon: CloudRain },
+    { date: '2025-09-14', weather: 'windy', temp: '25-29°C', rain: 20, wind: 45, icon: Wind },
+    { date: '2025-09-15', weather: 'sunny', temp: '27-31°C', rain: 5, wind: 12, icon: Sun },
+    { date: '2025-09-16', weather: 'stormy', temp: '22-26°C', rain: 90, wind: 55, icon: AlertTriangle },
+    { date: '2025-09-17', weather: 'sunny', temp: '29-33°C', rain: 15, wind: 18, icon: Sun }
+  ];
+
+  // 模擬特殊天氣事件（9/11-9/17）
+  const specialEvents = [
+    {
+      id: 1,
+      type: '鋒面',
+      severity: 'warning',
+      date: '2025-09-13',
+      time: '14:00-18:00',
+      description: '冷鋒過境，預計帶來強風豪雨',
+      impact: '可能影響港口作業'
+    },
+    {
+      id: 2,
+      type: '季風',
+      severity: 'info',
+      date: '2025-09-14',
+      time: '全天',
+      description: '東北季風增強',
+      impact: '風浪加大，影響靠港作業'
+    },
+    {
+      id: 3,
+      type: '雷雨',
+      severity: 'critical',
+      date: '2025-09-16',
+      time: '16:00-20:00',
+      description: '局部強對流雷雨',
+      impact: '嚴重影響戶外作業安全'
+    }
+  ];
+
+  // 泊位時間軸資料（橫向 0:00-23:00）
+  const berthTimeSlots = [
+    { berth: '泊位1號', hours: Array.from({length: 24}, (_, i) => ({ hour: i, status: i >= 11 && i <= 14 ? 'rain' : 'normal' })) },
+    { berth: '泊位2號', hours: Array.from({length: 24}, (_, i) => ({ hour: i, status: i >= 8 && i <= 12 ? 'wind' : 'normal' })) },
+    { berth: '泊位3號', hours: Array.from({length: 24}, (_, i) => ({ hour: i, status: i >= 16 && i <= 19 ? 'storm' : 'normal' })) },
+    { berth: '泊位4號', hours: Array.from({length: 24}, (_, i) => ({ hour: i, status: 'normal' })) }
+  ];
+
+  // 甘特圖船舶排程資料（9/11-9/17）
+  const shipSchedules = [
+    {
+      vesselId: 'IMO9468672',
+      vesselName: 'EVER GIVEN',
+      schedule: [
+        { day: 0, start: 8, duration: 6, type: '裝載', status: 'normal' },
+        { day: 1, start: 10, duration: 8, type: '卸載', status: 'warning' }
+      ]
+    },
+    {
+      vesselId: 'IMO9512345', 
+      vesselName: 'MAERSK OSLO',
+      schedule: [
+        { day: 2, start: 6, duration: 12, type: '卸載', status: 'critical' },
+        { day: 3, start: 14, duration: 4, type: '離港', status: 'normal' }
+      ]
+    },
+    {
+      vesselId: 'IMO9678901',
+      vesselName: 'CMA CGM MARCO POLO', 
+      schedule: [
+        { day: 4, start: 9, duration: 10, type: '卸載', status: 'normal' },
+        { day: 5, start: 16, duration: 6, type: '裝載', status: 'warning' }
+      ]
+    }
+  ];
+
+  const loadWeatherData = async () => {
+    setIsLoading(true);
+    setTimeout(() => {
+      setWeatherData(mockWeatherData);
+      setIsLoading(false);
+    }, 1500);
+  };
+
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case 'rain': return 'bg-blue-500';
+      case 'wind': return 'bg-yellow-500';
+      case 'storm': return 'bg-red-500';
+      case 'fog': return 'bg-gray-500';
+      default: return 'bg-green-500';
+    }
+  };
+
+  const getScheduleStatusColor = (status: string) => {
+    switch (status) {
+      case 'critical': return 'bg-red-500';
+      case 'warning': return 'bg-yellow-500'; 
+      default: return 'bg-blue-500';
+    }
+  };
+
+  const getSeverityColor = (severity: string) => {
+    switch (severity) {
+      case 'critical': return 'border-red-500 bg-red-500/10 text-red-400';
+      case 'warning': return 'border-yellow-500 bg-yellow-500/10 text-yellow-400';
+      default: return 'border-blue-500 bg-blue-500/10 text-blue-400';
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-slate-800 p-6">
+      {/* Header */}
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-blue-100 mb-2">長期排程策略規劃</h1>
+        <p className="text-blue-200/80">3天至1週的天氣影響評估與排程優化 (9/11-9/17)</p>
+      </div>
+
+      {/* 4 Row Layout */}
+      <div className="space-y-6">
+        
+        {/* Row 1: 條件輸入 + 特殊天氣事件 */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          
+          {/* 條件輸入面板 */}
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <Download className="w-5 h-5" />
+                條件輸入
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Button 
+                onClick={loadWeatherData}
+                disabled={isLoading}
+                className="w-full bg-blue-600 hover:bg-blue-700"
+              >
+                {isLoading ? '載入中...' : '載入中央氣象局預報'}
+              </Button>
+              
+              {weatherData && (
+                <div className="space-y-2">
+                  <h4 className="text-sm font-medium text-slate-300">未來7天天氣概況 (9/11-9/17)</h4>
+                  <div className="grid grid-cols-1 gap-2">
+                    {mockWeatherData.map((day, idx) => {
+                      const IconComponent = day.icon;
+                      return (
+                        <div key={idx} className="flex items-center justify-between p-2 bg-slate-700/30 rounded">
+                          <div className="flex items-center gap-2">
+                            <IconComponent className="w-4 h-4 text-blue-400" />
+                            <span className="text-xs text-slate-300">
+                              {new Date(day.date).toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' })}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            <span className="mr-2">{day.temp}</span>
+                            <span className="mr-2">雨:{day.rain}%</span>
+                            <span>風:{day.wind}節</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Button variant="outline" size="sm" className="border-slate-600 text-slate-300">
+                      <Settings className="w-4 h-4 mr-2" />
+                      設定變動容許值
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="bg-slate-800 border-slate-600">
+                    <DialogHeader>
+                      <DialogTitle className="text-slate-100">變動容許值設定</DialogTitle>
+                      <DialogDescription className="text-slate-400">
+                        設定天氣條件的容許範圍，用於風險評估計算
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 py-4">
+                      <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="wind" className="text-right text-slate-300">最大風速</Label>
+                        <Input
+                          id="wind"
+                          type="number"
+                          value={toleranceSettings.maxWindSpeed}
+                          onChange={(e) => setToleranceSettings(prev => ({...prev, maxWindSpeed: Number(e.target.value)}))}
+                          className="col-span-3 bg-slate-700 border-slate-600 text-slate-100"
+                        />
+                      </div>
+                      <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="rain" className="text-right text-slate-300">最大降雨量</Label>
+                        <Input
+                          id="rain"
+                          type="number"
+                          value={toleranceSettings.maxRainfall}
+                          onChange={(e) => setToleranceSettings(prev => ({...prev, maxRainfall: Number(e.target.value)}))}
+                          className="col-span-3 bg-slate-700 border-slate-600 text-slate-100"
+                        />
+                      </div>
+                      <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="visibility" className="text-right text-slate-300">最低能見度</Label>
+                        <Input
+                          id="visibility"
+                          type="number"
+                          value={toleranceSettings.minVisibility}
+                          onChange={(e) => setToleranceSettings(prev => ({...prev, minVisibility: Number(e.target.value)}))}
+                          className="col-span-3 bg-slate-700 border-slate-600 text-slate-100"
+                        />
+                      </div>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* 特殊天氣事件面板 */}
+          <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+            <CardHeader>
+              <CardTitle className="text-blue-100 flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5" />
+                特殊天氣事件
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-3">
+                {specialEvents.map((event) => (
+                  <div 
+                    key={event.id}
+                    className={`p-3 rounded-lg border ${getSeverityColor(event.severity)} cursor-pointer hover:bg-opacity-20 transition-all`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <Badge variant="outline" className="border-current">
+                        {event.type}
+                      </Badge>
+                      <span className="text-xs opacity-80">
+                        {new Date(event.date).toLocaleDateString('zh-TW')}
+                      </span>
+                    </div>
+                    <div className="text-sm mb-1">{event.description}</div>
+                    <div className="text-xs opacity-70">時間: {event.time}</div>
+                    <div className="text-xs opacity-70">影響: {event.impact}</div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Row 2: 港口氣象影響預測 */}
+        <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+          <CardHeader>
+            <CardTitle className="text-blue-100 flex items-center gap-2">
+              <MapPin className="w-5 h-5" />
+              港口氣象影響預測
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              <Select value={selectedDate} onValueChange={setSelectedDate}>
+                <SelectTrigger className="w-40 bg-slate-700 border-slate-600 text-slate-200">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-slate-800 border-slate-600">
+                  {mockWeatherData.map((day) => (
+                    <SelectItem key={day.date} value={day.date} className="text-slate-200">
+                      {new Date(day.date).toLocaleDateString('zh-TW')}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </CardHeader>
+          
+          <CardContent>
+            <div className="space-y-2">
+              {/* 橫向時間軸 0:00-23:00 */}
+              <div className="flex gap-1 text-xs text-slate-400 mb-2">
+                <div className="w-20"></div>
+                {Array.from({length: 24}, (_, i) => (
+                  <div key={i} className="flex-1 text-center">{i.toString().padStart(2, '0')}:00</div>
+                ))}
+              </div>
+              
+              {berthTimeSlots.map((berth, idx) => (
+                <div key={idx} className="flex gap-1">
+                  <div className="w-20 text-xs text-slate-300 py-1 flex items-center">
+                    {berth.berth}
+                  </div>
+                  {berth.hours.map((slot, hourIdx) => (
+                    <div 
+                      key={hourIdx}
+                      className={`flex-1 h-6 rounded-sm ${getStatusColor(slot.status)} opacity-80 hover:opacity-100 cursor-pointer transition-opacity`}
+                      title={`${slot.hour}:00 - ${slot.status === 'normal' ? '正常' : slot.status === 'rain' ? '降雨' : slot.status === 'wind' ? '強風' : '暴風雨'}`}
+                    ></div>
+                  ))}
+                </div>
+              ))}
+              
+              <div className="flex items-center gap-4 text-xs text-slate-400 mt-3">
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-green-500 rounded-sm"></div>
+                  <span>正常</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-blue-500 rounded-sm"></div>
+                  <span>降雨</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-yellow-500 rounded-sm"></div>
+                  <span>強風</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-red-500 rounded-sm"></div>
+                  <span>暴風雨</span>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Row 3: 船隻排程甘特圖 */}
+        <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+          <CardHeader>
+            <CardTitle className="text-blue-100 flex items-center gap-2">
+              <Calendar className="w-5 h-5" />
+              船隻排程甘特圖 (9/11-9/17)
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              {/* 日期標題橫向 */}
+              <div className="grid grid-cols-8 gap-2 text-xs text-slate-400 mb-4">
+                <div className="col-span-1">船隻</div>
+                {Array.from({length: 7}, (_, i) => {
+                  const date = new Date('2025-09-11');
+                  date.setDate(date.getDate() + i);
+                  return (
+                    <div key={i} className="text-center">
+                      {date.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' })}
+                    </div>
+                  );
+                })}
+              </div>
+              
+              {shipSchedules.map((ship, idx) => (
+                <div key={idx} className="grid grid-cols-8 gap-2 items-center">
+                  <div className="col-span-1 text-sm text-slate-300">
+                    <div className="font-medium">{ship.vesselName}</div>
+                    <div className="text-xs text-slate-400">{ship.vesselId}</div>
+                  </div>
+                  
+                  {Array.from({length: 7}, (_, dayIdx) => {
+                    const daySchedule = ship.schedule.find(s => s.day === dayIdx);
+                    return (
+                      <div key={dayIdx} className="h-8 relative">
+                        {daySchedule && (
+                          <div 
+                            className={`h-6 rounded ${getScheduleStatusColor(daySchedule.status)} opacity-80 hover:opacity-100 cursor-pointer transition-opacity flex items-center justify-center text-white text-xs font-medium`}
+                            title={`${daySchedule.type} - ${daySchedule.start}:00~${daySchedule.start + daySchedule.duration}:00`}
+                          >
+                            {daySchedule.type}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+              
+              <div className="flex items-center gap-4 text-xs text-slate-400 mt-4">
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-blue-500 rounded"></div>
+                  <span>正常排程</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-yellow-500 rounded"></div>
+                  <span>天氣警告</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <div className="w-3 h-3 bg-red-500 rounded"></div>
+                  <span>高風險</span>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Row 4: 財務風險評估 */}
+        <Card className="bg-slate-800/50 backdrop-blur-sm border-slate-600/50">
+          <CardHeader>
+            <CardTitle className="text-blue-100 flex items-center gap-2">
+              <BarChart3 className="w-5 h-5" />
+              財務風險評估
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* 模擬風險分佈圖 */}
+              <div className="lg:col-span-2">
+                <div className="h-32 bg-slate-700/30 rounded-lg p-4 relative overflow-hidden">
+                  <div className="absolute bottom-0 left-0 w-full h-full flex items-end justify-center">
+                    {/* 模擬曲線分佈 */}
+                    <svg width="100%" height="100%" className="absolute">
+                      <path
+                        d="M 20,80 Q 60,20 100,30 T 180,60 T 240,80"
+                        stroke="#3b82f6"
+                        strokeWidth="2"
+                        fill="rgba(59, 130, 246, 0.1)"
+                      />
+                    </svg>
+                  </div>
+                  <div className="relative z-10">
+                    <div className="text-xs text-slate-400 mb-2">機率密度分佈</div>
+                    <div className="flex justify-between text-xs text-slate-500">
+                      <span>高違約風險</span>
+                      <span>預期收益</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 關鍵指標與風險等級 */}
+              <div className="space-y-4">
+                {/* 關鍵指標 */}
+                <div className="grid grid-cols-1 gap-3">
+                  <div className="bg-slate-700/30 rounded-lg p-3">
+                    <div className="flex items-center gap-2 mb-1">
+                      <TrendingDown className="w-4 h-4 text-red-400" />
+                      <span className="text-xs text-slate-400">最大損失</span>
+                    </div>
+                    <div className="text-lg font-bold text-red-400">$2.3M</div>
+                    <div className="text-xs text-slate-500">機率: 15%</div>
+                  </div>
+                  
+                  <div className="bg-slate-700/30 rounded-lg p-3">
+                    <div className="flex items-center gap-2 mb-1">
+                      <TrendingUp className="w-4 h-4 text-green-400" />
+                      <span className="text-xs text-slate-400">預期收益</span>
+                    </div>
+                    <div className="text-lg font-bold text-green-400">$8.5M</div>
+                    <div className="text-xs text-slate-500">機率: 65%</div>
+                  </div>
+                </div>
+
+                {/* 風險等級 */}
+                <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <AlertTriangle className="w-4 h-4 text-yellow-400" />
+                    <span className="text-sm text-yellow-400 font-medium">中等風險</span>
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    建議: 考慮調整9/13和9/16的排程以降低天氣風險
+                  </div>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+export default LongTermScheduling;
